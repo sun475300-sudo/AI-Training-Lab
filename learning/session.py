@@ -27,6 +27,27 @@ def ratio(row, pair):
     return row[pair[0]] / row[pair[1]] if row[pair[1]] else None
 
 
+class RunInUse(Exception):
+    pass
+
+
+def lock_file(path):
+    """다른 창이나 명령이 쓰는 중이면 RunInUse. 프로그램이 강제로 꺼져도 운영체제가 잠금을 풀어 준다."""
+    f = open(path, "a+b")
+    try:
+        if os.name == "nt":
+            import msvcrt
+            f.seek(0)
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        f.close()
+        raise RunInUse(path) from None
+    return f
+
+
 class Store:
     def __init__(self, root=ROOT):
         self.results, self.checkpoints = Path(root) / "results", Path(root) / "checkpoints"
@@ -112,6 +133,9 @@ class Store:
     def checkpoint_path(self, run_id):
         return self.checkpoints / f"run_{run_id}.pt"
 
+    def lock(self, run_id):
+        return lock_file(self.checkpoints / f"run_{run_id}.lock")
+
     def load_trainer(self, run_id):
         """시작할 때 쓴 장치로 불러온다. GPU로 시작했지만 지금 GPU가 없으면 CPU를 쓴다."""
         device = "cuda" if self.run(run_id)["device"] == "cuda" and torch.cuda.is_available() else "cpu"
@@ -148,7 +172,8 @@ class Store:
 
 
 class Session:
-    def __init__(self, store, run_id, trainer, elapsed=0.0):
+    def __init__(self, store, run_id, trainer, elapsed=0.0, lock=None):
+        self._lock = lock  # 이 객체가 사라지면 풀린다
         self.store, self.run_id, self.trainer, self.elapsed = store, run_id, trainer, elapsed
         run = store.run(run_id)
         self.target_gens, self.game = run["target_gens"], GAMES[run["game"]]
@@ -167,17 +192,18 @@ class Session:
             seed = int.from_bytes(os.urandom(3), "big")
         trainer = create(game, method, characters, seed, device)
         run_id = store.new_run(game, method, characters, seed, device, target_gens)
-        s = cls(store, run_id, trainer)
+        s = cls(store, run_id, trainer, lock=store.lock(run_id))
         while not s.curve:  # 0세대: 학습 전 성적
             s._record()
         return s
 
     @classmethod
     def resume(cls, store, run_id):
+        lock = store.lock(run_id)  # 둘이 같은 실행을 학습하면 서로의 기록과 저장본을 덮어쓴다
         trainer, elapsed = store.load_trainer(run_id)
         # 기록 직후 저장본을 쓰기 전에 꺼진 경우, 저장본에 없는 세대는 다시 학습한다.
         store.rollback_to(run_id, trainer.gen)
-        return cls(store, run_id, trainer, elapsed)
+        return cls(store, run_id, trainer, elapsed, lock)
 
     @property
     def finished(self):

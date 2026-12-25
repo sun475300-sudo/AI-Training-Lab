@@ -40,6 +40,7 @@ def test_start_pause_restart_resume_finish(tmp_path):
     app.tick(1)
     assert app.session.total() == paused
 
+    app.session = None
     again = App(Store(tmp_path), "cpu", 3)  # 프로그램을 다시 켠 상황
     click(again, x + 180, 140 + 220)  # 재개
     assert again.running and again.session.total() == paused
@@ -56,6 +57,7 @@ def test_broken_checkpoint_does_not_crash(tmp_path):
     app.count = 1
     app.start()
     app.store.checkpoint_path(1).write_bytes(b"broken")
+    app.session = None
     again = App(Store(tmp_path), "cpu", 3)
     again.toggle()
     assert again.session is None and "손상" in again.message
@@ -100,3 +102,15 @@ def test_repeated_letter_key_shows_worst_state():
 
 def test_chart_top():
     assert [nice_top(v) for v in (0, 1, 1100, 2400, 7300)] == [1, 1, 2000, 2500, 10000]
+
+
+def test_a_run_open_in_another_window_cannot_be_resumed(tmp_path):
+    first = App(Store(tmp_path), "cpu", 5)
+    first.count = 1
+    first.start()
+    second = App(Store(tmp_path), "cpu", 5)
+    second.toggle()
+    assert second.session is None and "다른 창" in second.message
+    first.session = None  # 첫 창을 닫음
+    second.toggle()
+    assert second.running

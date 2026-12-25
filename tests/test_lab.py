@@ -78,6 +78,7 @@ def test_resume_equals_uninterrupted(tmp_path, method):
     for _ in range(STEPS_PER_GEN + 13):  # 세대 중간에서 끊는다
         cut.advance()
     cut.save()
+    cut._lock.close()  # 꺼지면 운영체제가 잠금을 푼다
     cut = Session.resume(b, cut.run_id)
     while not cut.finished:
         cut.advance()
@@ -92,6 +93,7 @@ def test_crash_between_record_and_checkpoint(tmp_path):
     s.save = lambda: None  # 기록 직후 꺼진 상황
     for _ in range(STEPS_PER_GEN):
         s.advance()
+    s._lock.close()  # 꺼지면 운영체제가 잠금을 푼다
     r = Session.resume(store, s.run_id)
     assert r.trainer.gen == 0 and r.total() == store.total(s.run_id) == 0
     while not r.finished:
@@ -205,6 +207,7 @@ def test_2048_counts_resume_and_evaluate(tmp_path):
     for _ in range(25):
         s.advance()
     s.save()
+    s._lock.close()  # 꺼지면 운영체제가 잠금을 푼다
     r = Session.resume(store, s.run_id)
     r.trainer.steps_per_gen = 60
     assert r.total() == s.total() > 0
@@ -225,6 +228,7 @@ def test_v03_database_and_checkpoint_still_work(tmp_path):
     torch.save({"trainer": state, "elapsed": 0.0}, store.checkpoint_path(1))
     store.db.execute("ALTER TABLE runs DROP COLUMN game")
     store.db.close()
+    s._lock.close()  # 꺼지면 운영체제가 잠금을 푼다
     store = Store(tmp_path)
     assert store.runs()[0]["game"] == "piano"
     r = Session.resume(store, 1)
