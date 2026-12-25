@@ -240,3 +240,11 @@ def test_html_refuses_mixed_games(tmp_path):
     assert store.export_html([1]).exists()
     with pytest.raises(ValueError):
         store.export_html([1, 2])
+
+
+def test_frozen_program_keeps_records_next_to_the_exe(tmp_path, monkeypatch):
+    import runpy
+    import sys
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(sys, "executable", str(tmp_path / "lab.exe"))
+    assert runpy.run_module("learning.session")["ROOT"] == tmp_path

@@ -2,6 +2,7 @@
 import csv
 import os
 import sqlite3
+import sys
 import time
 from pathlib import Path
 
@@ -10,7 +11,8 @@ import torch
 from games import GAMES, METHOD_NAMES
 from learning.trainer import create, restore
 
-ROOT = Path(__file__).resolve().parent.parent
+# 실행 파일로 묶으면 기록을 실행 파일 옆에 둔다. 그래야 폴더째 옮길 수 있다.
+ROOT = Path(sys.executable).parent if getattr(sys, "frozen", False) else Path(__file__).resolve().parent.parent
 KEY = ("run_id", "gen", "character")
 # 피아노와 타자는 기록 항목이 같아 표를 함께 쓴다.
 TABLES = {"piano": "records", "typing": "records", "2048": "records_2048"}

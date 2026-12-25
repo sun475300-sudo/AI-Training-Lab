@@ -40,7 +40,7 @@ def clock(sec):
 class App:
     def __init__(self, store, device, target_gens):
         pygame.init()
-        pygame.display.set_caption("AI Training Lab - Piano Lab")
+        pygame.display.set_caption("AI Training Lab")
         self.screen = pygame.display.set_mode((1440, 900), pygame.RESIZABLE)
         self.store, self.device, self.target_gens = store, device, target_gens
         self.has_gpu = torch.cuda.is_available()
