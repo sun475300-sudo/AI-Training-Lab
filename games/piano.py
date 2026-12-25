@@ -33,9 +33,9 @@ RENDER = _render_matrix()
 
 
 def observe(targets, generator):
-    """캐릭터가 보는 입력. 정답 건반 번호는 들어 있지 않다."""
-    clean = targets @ RENDER
-    return clean + NOISE * torch.randn(clean.shape, generator=generator)
+    """캐릭터가 보는 입력. 정답 건반 번호는 들어 있지 않다. 잡음은 장치와 무관하게 CPU에서 뽑는다."""
+    noise = torch.randn(*targets.shape[:-1], OBS, generator=generator).to(targets.device)
+    return targets @ RENDER.to(targets.device) + NOISE * noise
 
 
 def problem_sets():

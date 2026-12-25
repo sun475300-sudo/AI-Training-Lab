@@ -84,6 +84,12 @@ class Store:
     def checkpoint_path(self, run_id):
         return self.checkpoints / f"run_{run_id}.pt"
 
+    def load_trainer(self, run_id):
+        """시작할 때 쓴 장치로 불러온다. GPU로 시작했지만 지금 GPU가 없으면 CPU를 쓴다."""
+        device = "cuda" if self.run(run_id)["device"] == "cuda" and torch.cuda.is_available() else "cpu"
+        state = torch.load(self.checkpoint_path(run_id), weights_only=True, map_location="cpu")
+        return Trainer.from_state(state["trainer"], device), state["elapsed"]
+
     def export_csv(self, run_id):
         path = self.results / f"run_{run_id}.csv"
         with open(path, "w", newline="", encoding="utf-8-sig") as f:  # 엑셀에서 한글이 깨지지 않게
@@ -131,12 +137,11 @@ class Session:
         return s
 
     @classmethod
-    def resume(cls, store, run_id, device="cpu"):
-        state = torch.load(store.checkpoint_path(run_id), weights_only=True, map_location="cpu")
-        trainer = Trainer.from_state(state["trainer"], device)
+    def resume(cls, store, run_id):
+        trainer, elapsed = store.load_trainer(run_id)
         # 기록 직후 저장본을 쓰기 전에 꺼진 경우, 저장본에 없는 세대는 다시 학습한다.
         store.rollback_to(run_id, trainer.gen)
-        return cls(store, run_id, trainer, state["elapsed"])
+        return cls(store, run_id, trainer, elapsed)
 
     @property
     def finished(self):
@@ -162,11 +167,11 @@ class Session:
     def _record(self):
         t = self.trainer
         gen = t.gen + 1 if t.step_in_gen else 0
-        evals = t.evaluate()
-        self.store.add_generation(self.run_id, gen, t.counts, evals, self.elapsed)
+        evals, counts = t.evaluate(), t.counts.cpu()
+        self.store.add_generation(self.run_id, gen, counts, evals, self.elapsed)
         for i, f in enumerate(FIELDS):
-            self.saved[f] += int(t.counts[:, i].sum())
-        self.last_gen = {f: int(t.counts[:, i].sum()) for i, f in enumerate(FIELDS)}
+            self.saved[f] += int(counts[:, i].sum())
+        self.last_gen = {f: int(counts[:, i].sum()) for i, f in enumerate(FIELDS)}
         self._add_scores((evals[:, 1] / evals[:, 0]).tolist())
         t.gen, t.step_in_gen, t.counts = gen, 0, torch.zeros_like(t.counts)
         self.save()

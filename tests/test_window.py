@@ -29,16 +29,16 @@ def test_start_pause_restart_resume_finish(tmp_path):
     x = app.screen.get_width() - 356
     click(app, x + 14 + 62 + 20, 140 + 105)  # 화면 수 4
     assert app.count == 4
-    click(app, x + 60, 140 + 190)  # 새로 시작
+    click(app, x + 60, 140 + 230)  # 새로 시작
     run(app, lambda: app.session.trainer.gen == 1)
-    click(app, x + 180, 140 + 190)  # 일시정지
+    click(app, x + 180, 140 + 230)  # 일시정지
     assert not app.running
     paused = app.session.total()
     app.tick(1)
     assert app.session.total() == paused
 
     again = App(Store(tmp_path), "cpu", 3)  # 프로그램을 다시 켠 상황
-    click(again, x + 180, 140 + 190)  # 재개
+    click(again, x + 180, 140 + 230)  # 재개
     assert again.running and again.session.total() == paused
     run(again, lambda: again.session.finished)
     again.tick(0)

@@ -2,10 +2,13 @@ import csv
 
 import pytest
 import torch
+from torch._subclasses.fake_tensor import FakeTensorMode
 
 from app.system import parse_nvidia_smi
 from games import piano
 from games.piano import FIELDS, KEYS, grade
+from learning import bench as bench_module
+from learning.evaluate import evaluate
 from learning.session import Session, Store
 from learning.trainer import BATCH, STEPS_PER_GEN, Trainer
 
@@ -132,3 +135,52 @@ def test_learning_beats_random_on_held_out(method, gens):
 
 def test_parse_nvidia_smi():
     assert parse_nvidia_smi("37, 2048, 8192\n") == ("37%", "2.0/8GB")
+
+
+@pytest.mark.parametrize("method", ["random", "supervised", "rl"])
+def test_cuda_path_never_mixes_devices(monkeypatch, method):
+    """GPU 없이 가상 CUDA 텐서로 학습 경로를 따라간다. CPU 텐서가 섞이면 실패한다.
+    역전파는 실제 CUDA가 있어야 해서 빈 기울기로 대신하며, 속도와 값은 확인하지 못한다."""
+    sets = piano.problem_sets()
+    monkeypatch.setattr(piano, "problem_sets", lambda: sets)
+    monkeypatch.setattr(torch.Tensor, "item", lambda self: 0.12)  # 가상 텐서에는 값이 없다
+    with FakeTensorMode(allow_non_fake_inputs=True):
+        t = Trainer(method, 3, 1, "cuda")
+        monkeypatch.setattr(torch.Tensor, "backward",
+                            lambda self: [setattr(p, "grad", torch.zeros_like(p)) for p in t.params])
+        t.step()
+        t.step()
+        assert t.counts.device.type == t.params[0].device.type == t.last[1].device.type == "cuda"
+        assert t.evaluate().device.type == "cpu"
+        assert t.state()["counts"].device.type == "cpu"
+
+
+def test_evaluate_reproduces_record_without_changing_it(tmp_path):
+    store = Store(tmp_path)
+    s = Session.start(store, "supervised", 3, 12, seed=2)
+    while not s.finished:
+        s.advance()
+    before = store.checkpoint_path(1).read_bytes(), list(map(tuple, store.db.execute("SELECT * FROM records")))
+    status, exact = evaluate(store, 1, 3)
+    assert status == "일치"
+    assert abs(exact - s.curve[-1][1]) < 0.05
+    assert before == (store.checkpoint_path(1).read_bytes(), list(map(tuple, store.db.execute("SELECT * FROM records"))))
+    with store.db:  # 기록을 고치면 알아챈다
+        store.db.execute("UPDATE records SET eval_exact=eval_exact+1 WHERE gen=12 AND character=0")
+    assert evaluate(store, 1, 1)[0] == "불일치"
+
+
+def test_evaluate_missing_run(tmp_path):
+    with pytest.raises(SystemExit):
+        evaluate(Store(tmp_path), 99, 1)
+
+
+def test_bench_appends_real_measurements(tmp_path):
+    threads = torch.get_num_threads()
+    store = Store(tmp_path)
+    for _ in range(2):
+        rows = bench_module.bench(store, 1, counts=(1, 2), seconds=0.02)
+    assert all(0 < r[6] <= r[5] <= r[7] for r in rows)
+    assert torch.get_num_threads() == threads
+    with open(store.results / "bench.csv", encoding="utf-8-sig") as f:
+        assert len(list(csv.DictReader(f))) == 2 * len(rows)

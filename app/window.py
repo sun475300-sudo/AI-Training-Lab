@@ -6,6 +6,7 @@ import webbrowser
 from functools import lru_cache
 
 import pygame
+import torch
 
 from app.system import Monitor
 from games.piano import KEYS, STAFF, is_black
@@ -17,6 +18,7 @@ FELT, FELT_DARK = "#8c1f33", "#6d1526"  # 피아노 건반 위 펠트 색
 HIT, WRONG, MISSED = "#008a17", "#d5383a", "#b87900"
 SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 COUNTS = (1, 4, 16, 32, 64)
+DEVICES = {"cpu": "CPU", "cuda": "GPU"}
 SPEEDS = {"느리게": 2, "보통": 20, "최대": None}  # 초당 단계 수
 WHITES = [k for k in range(KEYS) if not is_black(k)]
 
@@ -45,6 +47,7 @@ class App:
         pygame.display.set_caption("AI Training Lab - Piano Lab")
         self.screen = pygame.display.set_mode((1440, 900), pygame.RESIZABLE)
         self.store, self.device, self.target_gens = store, device, target_gens
+        self.has_gpu = torch.cuda.is_available()
         self.monitor = Monitor()
         self.session, self.running, self.tab = None, False, "연습실"
         self.method, self.count, self.speed = "supervised", 32, "최대"
@@ -70,7 +73,7 @@ class App:
     def start(self):
         self.save()
         self.attach(Session.start(self.store, self.method, self.count, self.target_gens, self.device))
-        self.message = f"실행 #{self.session.run_id} 시작: {METHODS[self.method]}, 캐릭터 {self.count}개"
+        self.message = f"실행 #{self.session.run_id} 시작: {METHODS[self.method]}, 캐릭터 {self.count}개, {DEVICES[self.device]}"
 
     def attach(self, session):
         self.session, self.running = session, True
@@ -83,8 +86,8 @@ class App:
             return
         self.save()
         try:
-            self.attach(Session.resume(self.store, run_id, self.device))
-            self.message = f"실행 #{run_id}을 {self.session.trainer.gen}세대부터 이어갑니다."
+            self.attach(Session.resume(self.store, run_id))
+            self.message = f"실행 #{run_id}을 {self.session.trainer.gen}세대부터 {DEVICES[self.session.trainer.device]}로 이어갑니다."
         except Exception:  # 손상된 저장본은 어떤 예외든 낼 수 있다. 창은 닫지 않는다.
             self.message = f"실행 #{run_id}의 저장본이 손상되어 이어갈 수 없습니다. 기록은 그대로 남아 있습니다."
 
@@ -381,7 +384,7 @@ class App:
             self.character(i, pygame.Rect(area.x + i % cols * (cw + gap), area.y + i // cols * (ch + gap), cw, ch), now)
 
         x, y = w - side - 16, 140
-        c = pygame.Rect(x, y, side, 224)
+        c = pygame.Rect(x, y, side, 262)
         self.panel(c)
         idle = not s or s.finished
         self.text("학습 방식 (새 학습에 적용)", x + 14, y + 10, 13, MUTED)
@@ -394,10 +397,14 @@ class App:
         self.text("속도", x + 14, y + 138, 13, MUTED)
         for i, name in enumerate(SPEEDS):
             self.button((x + 60 + i * 88, y + 130, 84, 30), name, lambda n=name: setattr(self, "speed", n), self.speed == name)
-        self.button((x + 14, y + 176, 112, 36), "새로 시작", self.start, primary=idle)
-        self.button((x + 132, y + 176, 112, 36), "일시정지" if self.running else "재개", self.toggle,
+        self.text("장치 (새 학습)", x + 14, y + 176, 13, MUTED)
+        for i, (key, name) in enumerate(DEVICES.items()):
+            self.button((x + 148 + i * 88, y + 168, 84, 30), name, lambda k=key: setattr(self, "device", k),
+                        self.device == key, enabled=key == "cpu" or self.has_gpu)
+        self.button((x + 14, y + 214, 112, 36), "새로 시작", self.start, primary=idle)
+        self.button((x + 132, y + 214, 112, 36), "일시정지" if self.running else "재개", self.toggle,
                     enabled=bool(not s and self.pending) or not idle)
-        self.button((x + 250, y + 176, 76, 36), "저장", self.save, enabled=bool(s))
+        self.button((x + 250, y + 214, 76, 36), "저장", self.save, enabled=bool(s))
 
         p = pygame.Rect(x, c.bottom + 10, side, 62)
         self.panel(p)
@@ -448,7 +455,7 @@ class App:
         table = pygame.Rect(16, 72, half, 330)
         self.panel(table)
         self.text("실행별 비교 (최근 8개, 눌러서 선택)", 30, 82, 15, bold=True)
-        cols = [(30, "실행"), (100, "방식"), (190, "캐릭터"), (260, "세대"), (345, "연습 문제"), (470, "평가 평균"), (570, "최고")]
+        cols = [(30, "실행"), (100, "방식"), (190, "캐릭터"), (260, "세대"), (345, "연습 문제"), (470, "평가 평균"), (570, "최고"), (640, "장치")]
         k = half / 690
         for cx, name in cols:
             self.text(name, 16 + cx * k, 112, 13, MUTED)
@@ -458,7 +465,7 @@ class App:
                 pygame.draw.rect(self.screen, "#e6ebf0", row, border_radius=4)
             pygame.draw.rect(self.screen, color(r["id"]), (28, row.y + 9, 12, 12), border_radius=3)
             values = (f"#{r['id']}", METHODS[r["method"]], r["characters"], f"{r['gen']}/{r['target_gens']}",
-                      f"{r['attempts']:,}", pct(r["final_mean"]), pct(r["best"]))
+                      f"{r['attempts']:,}", pct(r["final_mean"]), pct(r["best"]), DEVICES[r["device"]])
             for (cx, _), v in zip(cols, values):
                 self.text(v, 16 + cx * k, row.y + 5, 14)
             self.buttons.append((row, lambda n=r["id"]: setattr(self, "selected", n)))
