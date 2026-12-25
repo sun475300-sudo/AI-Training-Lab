@@ -1,4 +1,5 @@
 torch>=2.4
+numpy>=1.26
 pygame>=2.6
 plotly>=5
 psutil>=5.9
