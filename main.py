@@ -9,6 +9,7 @@ def main():
     p.add_argument("command", nargs="?", choices=("gui", "compare", "bench", "evaluate"), default="gui")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--gens", type=int, help="세대 수 (기본 100, bench는 20)")
+    p.add_argument("--game", choices=("piano", "typing", "2048"), default="piano", help="compare에서 쓸 과제")
     p.add_argument("--characters", type=int, default=32, help="compare에서 쓸 캐릭터 수")
     p.add_argument("--seeds", type=int, default=3, help="compare의 독립 실험 횟수")
     p.add_argument("--run", type=int, help="evaluate에서 다시 채점할 실행 번호")
@@ -36,7 +37,7 @@ def main():
         evaluate(store, a.run, a.repeats)
     elif a.command == "compare":
         from learning.compare import compare
-        compare(store, a.characters, a.gens, a.seeds, a.device)
+        compare(store, a.game, a.characters, a.gens, a.seeds, a.device)
     else:
         from app.window import App
         App(store, a.device, a.gens).loop()

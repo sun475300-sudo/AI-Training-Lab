@@ -2,12 +2,13 @@
 import csv
 import statistics
 
-from games.piano import FIELDS, KEYS, NAMES
-from learning.trainer import METHODS
+from games import GAMES, METHOD_NAMES
+from games.piano import FIELDS
+from learning.session import TABLES
 
 
 def rates(counts):
-    """FIELDS 합계 -> (완전 정답률, 맞힌 음표, 누른 건반 중 정답, 문제당 오답 건반)."""
+    """FIELDS 합계 -> (완전 정답률, 맞힌 글쇠, 누른 글쇠 중 정답, 문제당 오답 글쇠)."""
     c = dict(zip(FIELDS, counts.tolist()))
     pressed = c["hits"] + c["wrong"]
     return (c["exact"] / c["attempts"], c["hits"] / c["targets"], c["hits"] / pressed if pressed else 0.0,
@@ -21,9 +22,9 @@ def recheck(store, run_id, trainer):
     if trainer.device != store.run(run_id)["device"]:
         return "확인 안 함(학습한 장치와 다름)"
     saved = [tuple(r) for r in store.db.execute(
-        "SELECT eval_problems, eval_exact, eval_targets, eval_hits, eval_wrong FROM records "
+        f"SELECT {', '.join(GAMES[trainer.game].EVAL_FIELDS)} FROM {TABLES[trainer.game]} "
         "WHERE run_id=? AND gen=? ORDER BY character", (run_id, trainer.gen))]
-    return "일치" if saved == [tuple(map(int, r)) for r in trainer.evaluate()[:, :5].tolist()] else "불일치"
+    return "일치" if saved == [tuple(map(int, r)) for r in trainer.evaluate().tolist()] else "불일치"
 
 
 def evaluate(store, run_id, repeats):
@@ -31,35 +32,58 @@ def evaluate(store, run_id, repeats):
     if not run or not store.checkpoint_path(run_id).exists():
         raise SystemExit(f"실행 #{run_id}의 저장본이 없습니다.")
     trainer, _ = store.load_trainer(run_id)
-    overlap = {tuple(p) for p in trainer.train_set.tolist()} & {tuple(p) for p in trainer.eval_set.tolist()}
     status = recheck(store, run_id, trainer)
-    print(f"실행 #{run_id}: {METHODS[run['method']]}, 캐릭터 {trainer.n}개, {trainer.gen}세대")
-    print(f"학습·평가 문제 중복: {len(overlap)}개 | 기록된 성적 재현: {status}")
+    print(f"실행 #{run_id}: {GAMES[run['game']].TITLE} {METHOD_NAMES[run['method']]}, 캐릭터 {trainer.n}개, {trainer.gen}세대")
+    print(f"기록된 성적 재현: {status}")
+    header, rows, score = (_games if run["game"] == "2048" else _problems)(trainer, repeats)
+    path = store.results / f"evaluate_{run_id}.csv"
+    with open(path, "w", newline="", encoding="utf-8-sig") as f:
+        out = csv.writer(f)
+        out.writerow(("character", *header))
+        out.writerows((i, *(round(v, 5) for v in row)) for i, row in enumerate(rows))
+    print("캐릭터별 결과:", path)
+    return status, score
 
-    # 학습 중에 쓴 적 없는 잡음으로 반복해서 잰다
-    held = [trainer.answer(trainer.eval_set, trainer.noise_seed + 1 + r) for r in range(repeats)]
-    train = trainer.answer(trainer.train_set, trainer.noise_seed + 1)[0]
+
+def _games(trainer, repeats):
+    """2048: 학습 중 평가에 쓴 적 없는 새 게임으로 잰다."""
+    seeds = [trainer.seed + 2_000_003 + r for r in range(repeats)]
+    results = [trainer.evaluate(s).double() for s in seeds]
+    total = sum(results)
+    mean = [(r[:, 1].sum() / r[:, 0].sum()).item() for r in results]
+    games, score, *reach = total.sum(0).tolist()
+    spread = f" (반복 표준편차 {statistics.stdev(mean):,.0f}점)" if repeats > 1 else ""
+    print(f"\n새 게임 {games:,.0f}판: 평균 {score / games:,.0f}점{spread}")
+    for tile, n in zip((512, 1024, 2048), reach):
+        print(f"  {tile} 이상 도달: {n / games:.1%}")
+    header = ("mean_score", "reach_512", "reach_1024", "reach_2048")
+    return header, (total[:, 1:] / total[:, :1]).tolist(), score / games
+
+
+def _problems(trainer, repeats):
+    """피아노·타자: 학습에 쓰지 않은 문제를 새 잡음으로 잰다."""
+    task = trainer.task
+    overlap = {tuple(p) for p in trainer.train_set.tolist()} & {tuple(p) for p in trainer.eval_set.tolist()}
+    print(f"학습·평가 문제 중복: {len(overlap)}개")
+
+    held = [trainer.answer(trainer.eval_set, trainer.eval_images, trainer.noise_seed + 1 + r) for r in range(repeats)]
+    train = trainer.answer(trainer.train_set, trainer.train_images, trainer.noise_seed + 1)[0]
     per_repeat = [rates(result.sum((0, 1)))[0] for result, _ in held]
     result = sum(r for r, _ in held)
     exact, recall, precision, wrong = rates(result.sum((0, 1)))
     spread = f" (반복 표준편차 {statistics.stdev(per_repeat):.2%})" if repeats > 1 else ""
     print(f"\n평가 문제, 새 잡음 {repeats}회: 정답률 {exact:.1%}{spread}")
-    print(f"맞힌 음표 {recall:.1%} | 누른 건반 중 정답 {precision:.1%} | 문제당 오답 건반 {wrong:.2f}개")
+    print(f"맞힌 글쇠 {recall:.1%} | 누른 글쇠 중 정답 {precision:.1%} | 문제당 오답 글쇠 {wrong:.2f}개")
     print(f"학습에 쓴 문제의 정답률 {rates(train.sum((0, 1)))[0]:.1%}")
     size = trainer.eval_set.sum(1)
-    for n in (1, 2, 3):
+    for n, name in task.SIZES.items():
         part = result[:, size == n]
-        print(f"  {n}음 문제 {part.shape[1]}개: 정답률 {rates(part.sum((0, 1)))[0]:.1%}")
+        print(f"  {name} {part.shape[1]}개: 정답률 {rates(part.sum((0, 1)))[0]:.1%}")
     missed = sum(((trainer.eval_set == 1) & (p == 0)).sum((0, 1)) for _, p in held)
     asked = trainer.eval_set.sum(0) * trainer.n * repeats
-    worst = sorted(range(KEYS), key=lambda k: -(missed[k] / asked[k]).item())[:3]
-    print("자주 놓친 건반: " + ", ".join(
-        f"{NAMES[k % 12]}({4 + k // 12}옥타브) {missed[k] / asked[k]:.1%}" for k in worst))
+    worst = sorted(range(task.KEYS), key=lambda k: -(missed[k] / asked[k]).item())[:3]
+    print("자주 놓친 글쇠: " + ", ".join(
+        f"{task.key_name(k)} {missed[k] / asked[k]:.1%}" for k in worst))
 
-    path = store.results / f"evaluate_{run_id}.csv"
-    with open(path, "w", newline="", encoding="utf-8-sig") as f:
-        out = csv.writer(f)
-        out.writerow(("character", "exact_rate", "note_recall", "press_precision", "wrong_per_problem"))
-        out.writerows((i, *(round(v, 5) for v in rates(c))) for i, c in enumerate(result.sum(1)))
-    print("캐릭터별 결과:", path)
-    return status, exact
+    header = ("exact_rate", "key_recall", "press_precision", "wrong_per_problem")
+    return header, [rates(c) for c in result.sum(1)], exact
