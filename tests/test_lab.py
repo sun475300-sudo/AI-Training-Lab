@@ -185,14 +185,16 @@ def test_evaluate_missing_run(tmp_path):
         evaluate(Store(tmp_path), 99, 1)
 
 
-def test_bench_appends_real_measurements(tmp_path):
+@pytest.mark.parametrize("game", ["piano", "2048"])
+def test_bench_appends_real_measurements(tmp_path, monkeypatch, game):
+    monkeypatch.setattr(bench_module.create("2048", "rl", 1, 0).__class__, "steps_per_gen", 10)
     threads = torch.get_num_threads()
     store = Store(tmp_path)
     for _ in range(2):
-        rows = bench_module.bench(store, 1, counts=(1, 2), seconds=0.02)
-    assert all(0 < r[6] <= r[5] <= r[7] for r in rows)
+        rows = bench_module.bench(store, game, 1, counts=(1, 2), seconds=0.02)
+    assert all(0 < r[7] <= r[6] <= r[8] for r in rows)
     assert torch.get_num_threads() == threads
-    with open(store.results / "bench.csv", encoding="utf-8-sig") as f:
+    with open(store.results / f"bench_{game}.csv", encoding="utf-8-sig") as f:
         assert len(list(csv.DictReader(f))) == 2 * len(rows)
 
 

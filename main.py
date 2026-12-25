@@ -9,7 +9,7 @@ def main():
     p.add_argument("command", nargs="?", choices=("gui", "compare", "bench", "evaluate"), default="gui")
     p.add_argument("--device", choices=("cpu", "cuda"), default="cpu")
     p.add_argument("--gens", type=int, help="세대 수 (기본 100, bench는 20)")
-    p.add_argument("--game", choices=("piano", "typing", "2048"), default="piano", help="compare에서 쓸 과제")
+    p.add_argument("--game", choices=("piano", "typing", "2048"), default="piano", help="compare와 bench에서 쓸 과제")
     p.add_argument("--characters", type=int, default=32, help="compare에서 쓸 캐릭터 수")
     p.add_argument("--seeds", type=int, default=3, help="compare의 독립 실험 횟수")
     p.add_argument("--run", type=int, help="evaluate에서 다시 채점할 실행 번호")
@@ -31,7 +31,7 @@ def main():
         sys.stdout.reconfigure(encoding="utf-8")
     if a.command == "bench":
         from learning.bench import bench
-        bench(store, a.gens)
+        bench(store, a.game, a.gens)
     elif a.command == "evaluate":
         from learning.evaluate import evaluate
         evaluate(store, a.run, a.repeats)
