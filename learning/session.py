@@ -31,6 +31,21 @@ class RunInUse(Exception):
     pass
 
 
+class DamagedDB(Exception):
+    def __init__(self, path):
+        super().__init__(
+            f"학습 기록 파일이 손상되어 열 수 없습니다.\n{path}\n\n"
+            "이 파일은 고치거나 지우지 않고 그대로 두었습니다. 프로그램을 모두 닫고 다음 중 하나를 하세요.\n\n"
+            "- 백업이 있으면: results와 checkpoints 폴더를 함께 백업한 것으로 바꿉니다.\n"
+            "- 백업이 없으면: 두 폴더를 함께 다른 곳으로 옮긴 뒤 다시 켭니다. 새 기록으로 시작합니다.\n\n"
+            "한 폴더만 옮기면 새 실행이 이전 학습 저장본을 덮어쓸 수 있습니다.")
+
+
+def is_damage(e):
+    """잠금이나 디스크 부족이 아니라 DB 파일 내용이 깨져서 난 오류인지."""
+    return getattr(e, "sqlite_errorcode", 0) & 0xFF in (sqlite3.SQLITE_CORRUPT, sqlite3.SQLITE_NOTADB)
+
+
 def lock_file(path):
     """다른 창이나 명령이 쓰는 중이면 RunInUse. 프로그램이 강제로 꺼져도 운영체제가 잠금을 풀어 준다."""
     f = open(path, "a+b")
@@ -53,7 +68,20 @@ class Store:
         self.results, self.checkpoints = Path(root) / "results", Path(root) / "checkpoints"
         self.results.mkdir(parents=True, exist_ok=True)
         self.checkpoints.mkdir(parents=True, exist_ok=True)
-        self.db = sqlite3.connect(self.results / "training.db")
+        path = self.results / "training.db"
+        # 빈 파일은 SQLite가 새 DB로 여긴다. 저장본이 있다면 내용이 사라진 것이다.
+        if path.exists() and not path.stat().st_size and any(self.checkpoints.glob("run_*.pt")):
+            raise DamagedDB(path)
+        self.db = sqlite3.connect(path)
+        try:  # 250MB에 약 1초
+            healthy = self.db.execute("PRAGMA quick_check(1)").fetchone()[0] == "ok"
+        except sqlite3.DatabaseError as e:
+            if not is_damage(e):
+                raise
+            healthy = False
+        if not healthy:
+            self.db.close()  # 안내가 떠 있는 동안 파일을 옮길 수 있게
+            raise DamagedDB(path)
         self.db.row_factory = sqlite3.Row
         self.db.execute("""
             CREATE TABLE IF NOT EXISTS runs(

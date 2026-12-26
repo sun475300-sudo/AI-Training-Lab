@@ -1,7 +1,18 @@
 import argparse
+import os
+import sqlite3
 import sys
 
 import torch
+
+
+def show_error(message):
+    """창 프로그램에는 콘솔이 없으므로 Windows에서는 알림창으로 보여준다."""
+    if os.name == "nt":
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, message, "AI Training Lab", 0x40010)  # 오류 아이콘, 맨 앞
+    else:
+        print(message, file=sys.stderr)
 
 
 def main():
@@ -25,6 +36,21 @@ def main():
         p.error("이 PyTorch에서 CUDA GPU를 쓸 수 없습니다. docs/사용설명서.md의 GPU 항목을 확인하세요.")
     torch.set_num_threads(1)  # 작은 신경망이라 스레드를 늘려도 빨라지지 않는다
 
+    from learning.session import ROOT, DamagedDB, is_damage
+    try:
+        run(a)
+    except (DamagedDB, sqlite3.DatabaseError) as e:
+        if isinstance(e, sqlite3.DatabaseError):
+            if not is_damage(e):
+                raise
+            e = DamagedDB(ROOT / "results" / "training.db")
+        if a.command != "gui":
+            sys.exit(str(e))
+        show_error(str(e))
+        sys.exit(1)
+
+
+def run(a):
     from learning.session import Store
     store = Store()
     if a.command != "gui" and hasattr(sys.stdout, "reconfigure"):

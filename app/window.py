@@ -10,7 +10,7 @@ import torch
 from app.cards import BG, CARD, FELT, FELT_DARK, INK, LINE, MUTED, Cards, font, label, write
 from app.system import Monitor
 from games import GAMES, METHOD_NAMES
-from learning.session import RunInUse, Session
+from learning.session import RunInUse, Session, is_damage
 
 SERIES = ("#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647")
 COUNTS = (1, 4, 16, 32, 64)
@@ -95,7 +95,9 @@ class App:
             self.message = f"실행 #{run_id}을 {self.session.trainer.gen}세대부터 {DEVICES[self.session.trainer.device]}로 이어갑니다."
         except RunInUse:
             self.message = f"실행 #{run_id}은 다른 창이나 명령에서 학습 중입니다. 그쪽을 닫은 뒤 이어가세요."
-        except Exception:  # 손상된 저장본은 어떤 예외든 낼 수 있다. 창은 닫지 않는다.
+        except Exception as e:  # 손상된 저장본은 어떤 예외든 낼 수 있다. 창은 닫지 않는다.
+            if is_damage(e):  # 저장본이 아니라 DB가 깨졌다. main.py가 안내한다.
+                raise
             self.message = f"실행 #{run_id}의 저장본이 손상되어 이어갈 수 없습니다. 기록은 그대로 남아 있습니다."
 
     def toggle(self):
@@ -143,6 +145,8 @@ class App:
                 s.advance()
                 self.budget -= 1
         except (sqlite3.Error, OSError, RuntimeError) as e:
+            if is_damage(e):
+                raise
             self.running = False
             self.message = f"기록하지 못해 멈췄습니다: {e}"
         now, done = time.perf_counter(), s.total()
