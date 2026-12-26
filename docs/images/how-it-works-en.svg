@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 290" role="img" aria-label="How the AI learns" font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+<rect width="900" height="290" fill="#fff"/>
+<rect x="20" y="30" width="192" height="130" rx="14" fill="#f1f3f5" stroke="#868e96" stroke-width="2"/>
+<text x="116" y="68" text-anchor="middle" font-size="20" font-weight="700" fill="#212529">1. See</text>
+<text x="116" y="102" text-anchor="middle" font-size="15" fill="#212529">A score, a letter</text>
+<text x="116" y="126" text-anchor="middle" font-size="15" fill="#212529">or a puzzle board</text>
+<path d="M214 95h16" stroke="#495057" stroke-width="3"/><path d="M228 87l12 8-12 8z" fill="#495057"/>
+<rect x="242" y="30" width="192" height="130" rx="14" fill="#e7f5ff" stroke="#1c7ed6" stroke-width="2"/>
+<text x="338" y="68" text-anchor="middle" font-size="20" font-weight="700" fill="#212529">2. Answer</text>
+<text x="338" y="102" text-anchor="middle" font-size="15" fill="#212529">Choose keys</text>
+<text x="338" y="126" text-anchor="middle" font-size="15" fill="#212529">or a direction</text>
+<path d="M436 95h16" stroke="#495057" stroke-width="3"/><path d="M450 87l12 8-12 8z" fill="#495057"/>
+<rect x="464" y="30" width="192" height="130" rx="14" fill="#fff3bf" stroke="#f08c00" stroke-width="2"/>
+<text x="560" y="68" text-anchor="middle" font-size="20" font-weight="700" fill="#212529">3. Check</text>
+<text x="560" y="102" text-anchor="middle" font-size="15" fill="#212529">Was it right?</text>
+<text x="560" y="126" text-anchor="middle" font-size="15" fill="#212529">How many points?</text>
+<path d="M658 95h16" stroke="#495057" stroke-width="3"/><path d="M672 87l12 8-12 8z" fill="#495057"/>
+<rect x="686" y="30" width="192" height="130" rx="14" fill="#ebfbee" stroke="#2f9e44" stroke-width="2"/>
+<text x="782" y="68" text-anchor="middle" font-size="20" font-weight="700" fill="#212529">4. Adjust</text>
+<text x="782" y="102" text-anchor="middle" font-size="15" fill="#212529">Change a little to</text>
+<text x="782" y="126" text-anchor="middle" font-size="15" fill="#212529">do better next time</text>
+<path d="M782 162v58H116v-42" fill="none" stroke="#495057" stroke-width="3"/><path d="M108 180l8-14 8 14z" fill="#495057"/>
+<text x="449" y="210" text-anchor="middle" font-size="16" fill="#212529">Practise again</text><text x="449" y="256" text-anchor="middle" font-size="15" fill="#495057">Regular tests with problems never used in practice show whether it really improved.</text></svg>
